@@ -121,7 +121,7 @@ public class BackupController {
         
         // 检查是否有备份任务，使用openid作为key前缀，并只获取当天的最新任务
         for (String oldTaskId : backupTaskStatuses.keySet()) {
-            if (oldTaskId.startsWith(openid + "-")) {
+            if (oldTaskId.matches(java.util.regex.Pattern.quote(openid) + "-[0-9]{10}")) {
                 // 检查任务ID是否包含当天日期,截取key最后10个字符串
                 String processedTaskId = oldTaskId.substring(oldTaskId.length() - 10);
                 if (processedTaskId.startsWith(currentDatePrefix)) {
@@ -174,7 +174,9 @@ public class BackupController {
      * @return 备份的ZIP文件
      */
     @GetMapping("/download/{taskId}")
-    public ResponseEntity<?> downloadBackup(@PathVariable String taskId) {
+    public ResponseEntity<?> downloadBackup(@PathVariable String taskId, @RequestAttribute("openid") String owner) {
+        if (!taskId.matches(java.util.regex.Pattern.quote(owner) + "-[0-9]{10}"))
+            return ResponseEntity.notFound().build();
         logger.info("收到下载备份文件请求，任务ID: [{}]", taskId);
         
         String status = backupTaskStatuses.get(taskId);
@@ -219,7 +221,9 @@ public class BackupController {
      * @return 清理结果
      */
     @GetMapping("/complete/{taskId}")
-    public Map<String, Object> completeBackup(@PathVariable String taskId) {
+    public Map<String, Object> completeBackup(@PathVariable String taskId, @RequestAttribute("openid") String owner) {
+        if (!taskId.matches(java.util.regex.Pattern.quote(owner) + "-[0-9]{10}"))
+            return ApiResponse.error("备份任务不存在");
         logger.info("收到备份下载完成通知，任务ID: [{}]", taskId);
         
         if (!backupTaskStatuses.containsKey(taskId)) {

@@ -22,6 +22,12 @@ public class DiaryDatabaseService {
     
     @Autowired
     private DiaryDao diaryDao;
+
+    @Autowired
+    private wy.diary.server.mapper.DiaryMapper diaryMapper;
+
+    @org.springframework.beans.factory.annotation.Value("${image.storage.path}")
+    private String storage;
     
     private final ObjectMapper objectMapper = new ObjectMapper();
     
@@ -89,20 +95,20 @@ public class DiaryDatabaseService {
      * 删除日记
      */
     @Transactional
-    public boolean deleteDiary(String diaryId) {
+    public boolean deleteDiary(String owner, String diaryId) {
         try {
             // 先查询日记是否存在
-            Diary diary = diaryDao.getDiaryByDiaryId(diaryId);
+            Diary diary = diaryMapper.ownedDiary(owner, diaryId);
             if (diary == null) {
                 logger.warn("要删除的日记不存在，diaryId: {}", diaryId);
                 return false;
             }
             
             // 删除相关的图片文件
-            deleteImageFiles(diary.getImageUrls());
+            deleteImageFiles(owner, diary.getImageUrls());
             
             // 逻辑删除日记
-            int result = diaryDao.deleteDiary(diaryId);
+            int result = diaryMapper.deleteOwned(owner, diaryId);
             if (result > 0) {
                 logger.info("日记删除成功，diaryId: {}", diaryId);
                 return true;
@@ -156,7 +162,7 @@ public class DiaryDatabaseService {
     /**
      * 将Diary实体转换为Map
      */
-    private Map<String, Object> convertDiaryToMap(Diary diary) {
+    public Map<String, Object> convertDiaryToMap(Diary diary) {
         Map<String, Object> diaryMap = new HashMap<>();
         diaryMap.put("key", generateKey(diary.getLogTime(), diary.getId()));
         diaryMap.put("diaryId", diary.getDiaryId());
@@ -206,13 +212,15 @@ public class DiaryDatabaseService {
     /**
      * 删除图片文件
      */
-    private void deleteImageFiles(String imageUrlsJson) {
+    private void deleteImageFiles(String owner, String imageUrlsJson) {
         try {
             List<String> imageUrls = parseImageUrls(imageUrlsJson);
             int imagesDeleted = 0;
             for (String imagePath : imageUrls) {
                 try {
-                    java.nio.file.Path imageFilePath = java.nio.file.Paths.get(imagePath);
+                    java.nio.file.Path imageFilePath = java.nio.file.Paths.get(imagePath).toAbsolutePath().normalize();
+                    if (!imageFilePath.startsWith(java.nio.file.Path.of(storage, owner).toAbsolutePath().normalize())) continue;
+                    if (diaryMapper.otherPhotoReferences(owner, imagePath) > 1) continue;
                     if (java.nio.file.Files.exists(imageFilePath)) {
                         java.nio.file.Files.delete(imageFilePath);
                         logger.info("已删除日记图片: {}", imagePath);

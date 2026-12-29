@@ -16,12 +16,10 @@ public class TokenInterceptor implements HandlerInterceptor {
     @Autowired
     private JwtUtil jwtUtil;
     
-    // 管理员 Token 常量，可以考虑从配置文件中读取
+    // 保持旧版 Android 的数据归属，固定令牌不授予管理员权限。
     @Value("${android.appid}")
-    private String ADMIN_TOKEN;
+    private String androidToken;
     
-    // 管理员标识
-    private static final String ADMIN_ID = "admin";
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
@@ -34,11 +32,8 @@ public class TokenInterceptor implements HandlerInterceptor {
 
         String token = authHeader.substring(7);
         
-        // 检查是否是管理员 token
-        if (ADMIN_TOKEN.equals(token)) {
-            // 设置管理员标识
-            request.setAttribute("openid", ADMIN_TOKEN);
-            request.setAttribute("isAdmin", true);
+        if (!androidToken.isBlank() && androidToken.equals(token)) {
+            request.setAttribute("openid", androidToken);
             return true;
         }
         
@@ -51,7 +46,6 @@ public class TokenInterceptor implements HandlerInterceptor {
 
         String openid = jwtUtil.getOpenidFromToken(token);
         request.setAttribute("openid", openid);
-        request.setAttribute("isAdmin", false);
         return true;
     }
 }

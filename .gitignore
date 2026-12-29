@@ -43,4 +43,9 @@ diary-server/**
 # diary-server下的所有json文件
 diary-server/**/*.json
 /mysql/
+/data/backups/
+/data/temp/
+/data/images/
+/data/diary/
+/data/mysql/
 .DS_Store

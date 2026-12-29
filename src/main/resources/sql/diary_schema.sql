@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS todo_item (
     title VARCHAR(255) NOT NULL COMMENT '事项标题',
     description TEXT COMMENT '事项描述',
     category ENUM('PROJECT', 'HABIT') NOT NULL COMMENT '事项类别：PROJECT-项目，HABIT-习惯养成',
+    category_label VARCHAR(50) NULL,
+    tags_json JSON NULL,
     priority ENUM('LOW', 'MEDIUM', 'HIGH', 'URGENT') DEFAULT 'MEDIUM' COMMENT '优先级',
     status ENUM('PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED') DEFAULT 'PENDING' COMMENT '状态',
     due_date DATE COMMENT '截止日期',
@@ -51,6 +53,26 @@ CREATE TABLE IF NOT EXISTS todo_item (
     INDEX idx_due_date (due_date),
     INDEX idx_created_date (created_date),
     INDEX idx_open_id_deleted (open_id, deleted),
+    planned_date DATE NULL,
+    completed_at DATETIME NULL,
+    source_type ENUM('MANUAL','DIARY','AI') NOT NULL DEFAULT 'MANUAL',
+    ai_key CHAR(64) GENERATED ALWAYS AS (
+        IF(source_type='AI' AND deleted=0,
+           SHA2(CONCAT(source_diary_ids, ':', LOWER(TRIM(title))), 256), NULL)
+    ) STORED,
+    UNIQUE INDEX uq_todo_ai (open_id, ai_key),
+    INDEX idx_todo_plan (open_id, deleted, planned_date, id),
+    INDEX idx_todo_done (open_id, deleted, completed_at, id),
     INDEX idx_open_id_status (open_id, status),
     INDEX idx_open_id_category (open_id, category)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='待做事项表'; 
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='待做事项表';
+
+CREATE TABLE IF NOT EXISTS diary_restore_log (
+    task_id CHAR(36) PRIMARY KEY,
+    open_id VARCHAR(64) NOT NULL,
+    restored INT NOT NULL,
+    photos INT NOT NULL,
+    missing INT NOT NULL,
+    finished_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_restore_owner (open_id,finished_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -130,4 +130,15 @@
         ORDER BY open_id, log_time DESC, db_create_time DESC
     </select>
 
-</mapper> 
+    <select id="ownedDiary" resultMap="BaseResultMap">
+        SELECT * FROM diary WHERE open_id = #{openId} AND diary_id = #{diaryId} AND deleted = 0
+        ORDER BY id DESC LIMIT 1
+    </select>
+    <update id="deleteOwned">
+        UPDATE diary SET deleted = 1 WHERE open_id = #{openId} AND diary_id = #{diaryId} AND deleted = 0
+    </update>
+    <select id="otherPhotoReferences" resultType="int">
+        SELECT COUNT(*) FROM diary WHERE open_id = #{openId} AND deleted = 0
+        AND JSON_CONTAINS(image_urls, JSON_QUOTE(#{path}))
+    </select>
+</mapper>

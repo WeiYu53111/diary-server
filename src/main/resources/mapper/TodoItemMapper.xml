@@ -9,8 +9,13 @@
         <result column="title" property="title"/>
         <result column="description" property="description"/>
         <result column="category" property="category"/>
+        <result column="category_label" property="categoryLabel"/>
+        <result column="tags_json" property="tagsJson"/>
         <result column="priority" property="priority"/>
         <result column="status" property="status"/>
+        <result column="planned_date" property="plannedDate"/>
+        <result column="completed_at" property="completedAt"/>
+        <result column="source_type" property="sourceType"/>
         <result column="due_date" property="dueDate"/>
         <result column="estimated_duration" property="estimatedDuration"/>
         <result column="source_diary_ids" property="sourceDiaryIds"/>
@@ -24,7 +29,7 @@
 
     <!-- 基础查询列 -->
     <sql id="Base_Column_List">
-        id, open_id, title, description, category, priority, status, due_date, 
+        id, open_id, title, description, category, category_label, tags_json, priority, status, due_date, planned_date, completed_at, source_type,
         estimated_duration, source_diary_ids, ai_confidence, ai_analysis_result, 
         created_date, db_create_time, db_update_time, deleted
     </sql>
@@ -32,10 +37,10 @@
     <!-- 插入待做事项 -->
     <insert id="insert" parameterType="wy.diary.server.entity.TodoItem" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO todo_item (
-            open_id, title, description, category, priority, status, due_date,
+            open_id, title, description, category, category_label, tags_json, priority, status, due_date, planned_date, completed_at, source_type,
             estimated_duration, source_diary_ids, ai_confidence, ai_analysis_result, created_date
         ) VALUES (
-            #{openId}, #{title}, #{description}, #{category}, #{priority}, #{status}, #{dueDate},
+            #{openId}, #{title}, #{description}, #{category}, #{categoryLabel}, #{tagsJson}, #{priority}, #{status}, #{dueDate}, #{plannedDate}, #{completedAt}, #{sourceType},
             #{estimatedDuration}, #{sourceDiaryIds}, #{aiConfidence}, #{aiAnalysisResult}, #{createdDate}
         )
     </insert>
@@ -54,10 +59,10 @@
     </insert>
 
     <!-- 根据ID查询 -->
-    <select id="selectById" parameterType="java.lang.Long" resultMap="TodoItemResultMap">
+    <select id="selectById" resultMap="TodoItemResultMap">
         SELECT <include refid="Base_Column_List"/>
         FROM todo_item
-        WHERE id = #{id} AND deleted = 0
+        WHERE id = #{id} AND open_id = #{openId} AND deleted = 0
     </select>
 
     <!-- 根据用户OpenID查询 -->
@@ -105,31 +110,44 @@
         UPDATE todo_item
         <set>
             <if test="title != null">title = #{title},</if>
-            <if test="description != null">description = #{description},</if>
+            <choose>
+                <!-- 移动端完整表单提交，允许清空可选字段。旧接口仍支持局部修改。 -->
+                <when test="tagsJson != null">
+                    description = #{description}, due_date = #{dueDate},
+                    category_label = #{categoryLabel}, tags_json = #{tagsJson},
+                </when>
+                <otherwise>
+                    <if test="description != null">description = #{description},</if>
+                    <if test="dueDate != null">due_date = #{dueDate},</if>
+                </otherwise>
+            </choose>
             <if test="category != null">category = #{category},</if>
             <if test="priority != null">priority = #{priority},</if>
-            <if test="status != null">status = #{status},</if>
-            <if test="dueDate != null">due_date = #{dueDate},</if>
+            <if test="updatePlan or plannedDate != null">planned_date = #{plannedDate},</if>
+            <if test="status != null">
+                completed_at = IF(#{status} = 'COMPLETED', IF(status = 'COMPLETED', completed_at, NOW()), NULL),
+                status = #{status},
+            </if>
             <if test="estimatedDuration != null">estimated_duration = #{estimatedDuration},</if>
-            <if test="sourceDiaryIds != null">source_diary_ids = #{sourceDiaryIds},</if>
             <if test="aiConfidence != null">ai_confidence = #{aiConfidence},</if>
             <if test="aiAnalysisResult != null">ai_analysis_result = #{aiAnalysisResult},</if>
         </set>
-        WHERE id = #{id} AND deleted = 0
+        WHERE id = #{id} AND open_id = #{openId} AND deleted = 0
     </update>
 
     <!-- 更新状态 -->
     <update id="updateStatus">
         UPDATE todo_item
-        SET status = #{status}
-        WHERE id = #{id} AND deleted = 0
+        SET completed_at = IF(#{status} = 'COMPLETED', IF(status = 'COMPLETED', completed_at, NOW()), NULL),
+            status = #{status}
+        WHERE id = #{id} AND open_id = #{openId} AND deleted = 0
     </update>
 
     <!-- 逻辑删除 -->
-    <update id="deleteById" parameterType="java.lang.Long">
+    <update id="deleteById">
         UPDATE todo_item
         SET deleted = 1
-        WHERE id = #{id}
+        WHERE id = #{id} AND open_id = #{openId} AND deleted = 0
     </update>
 
     <!-- 根据用户OpenID逻辑删除 -->
@@ -139,4 +157,61 @@
         WHERE open_id = #{openId}
     </update>
 
+    <sql id="actionDay">
+        COALESCE(LEAST(planned_date, due_date), planned_date, due_date)
+    </sql>
+    <sql id="todayScope">
+        ((status IN ('PENDING','IN_PROGRESS') AND <include refid="actionDay"/> &lt;= #{today})
+         OR (status = 'COMPLETED' AND completed_at >= #{today} AND completed_at &lt; DATE_ADD(#{today}, INTERVAL 1 DAY)))
+    </sql>
+    <sql id="agendaWhere">
+        WHERE open_id = #{openId} AND deleted = 0
+        <choose>
+            <when test="view == 'TODAY'">AND <include refid="todayScope"/></when>
+            <when test="view == 'DONE'">AND status = 'COMPLETED'</when>
+            <otherwise>
+                AND status IN ('PENDING','IN_PROGRESS')
+                <if test="view == 'FUTURE'">AND <include refid="actionDay"/> > #{today}</if>
+            </otherwise>
+        </choose>
+        <if test="status != null">AND status = #{status}</if>
+        <if test="important">AND priority IN ('HIGH','URGENT')</if>
+        <if test="query != null and query != ''">
+            AND (LOCATE(#{query}, title) > 0 OR LOCATE(#{query}, description) > 0
+                 OR LOCATE(#{query}, category_label) > 0 OR LOCATE(#{query}, tags_json) > 0)
+        </if>
+        <if test="start != null">
+            AND <choose><when test="view == 'DONE'">DATE(completed_at)</when><otherwise><include refid="actionDay"/></otherwise></choose> >= #{start}
+        </if>
+        <if test="end != null">
+            AND <choose><when test="view == 'DONE'">DATE(completed_at)</when><otherwise><include refid="actionDay"/></otherwise></choose> &lt;= #{end}
+        </if>
+    </sql>
+    <select id="agenda" resultMap="TodoItemResultMap">
+        SELECT id, title, description, category, category_label, tags_json, priority, status, due_date,
+               planned_date, completed_at, source_type, source_diary_ids, db_create_time, db_update_time
+        FROM todo_item <include refid="agendaWhere"/>
+        <choose>
+            <when test="view == 'DONE'">ORDER BY completed_at DESC, id DESC</when>
+            <otherwise>
+                ORDER BY (status = 'COMPLETED'), (<include refid="actionDay"/> IS NULL),
+                    <include refid="actionDay"/>, priority DESC, id DESC
+            </otherwise>
+        </choose>
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="agendaCount" resultType="long">
+        SELECT COUNT(*) FROM todo_item <include refid="agendaWhere"/>
+    </select>
+    <select id="todayCounts" resultType="map">
+        SELECT COUNT(*) AS total, COUNT(IF(status='COMPLETED',1,NULL)) AS done
+        FROM todo_item WHERE open_id = #{openId} AND deleted = 0 AND <include refid="todayScope"/>
+    </select>
+    <update id="reschedule">
+        UPDATE todo_item SET planned_date = #{day}
+        WHERE open_id = #{openId} AND id = #{id} AND deleted = 0 AND status IN ('PENDING','IN_PROGRESS')
+    </update>
+    <select id="confirmedTitles" resultType="string">
+        SELECT title FROM todo_item WHERE open_id = #{openId} AND deleted = 0 AND source_diary_ids = #{source}
+    </select>
 </mapper> 

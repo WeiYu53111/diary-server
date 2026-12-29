@@ -10,6 +10,11 @@ import java.util.List;
  */
 @Mapper
 public interface DiaryMapper {
+    int deleteOwned(@Param("openId") String owner, @Param("diaryId") String id);
+    int otherPhotoReferences(@Param("openId") String owner, @Param("path") String path);
+    Diary ownedDiary(@Param("openId") String openId,
+                     @Param("diaryId") String diaryId);
+
     
     /**
      * 插入日记

@@ -12,6 +12,12 @@ import java.util.List;
  */
 @Mapper
 public interface TodoItemMapper {
+    List<TodoItem> agenda(AgendaQuery query);
+    long agendaCount(AgendaQuery query);
+    java.util.Map<String, Object> todayCounts(AgendaQuery query);
+    int reschedule(@Param("openId") String openId, @Param("id") Long id, @Param("day") LocalDate day);
+    List<String> confirmedTitles(@Param("openId") String openId, @Param("source") String source);
+
     
     /**
      * 插入待做事项
@@ -32,7 +38,7 @@ public interface TodoItemMapper {
      * @param id 主键ID
      * @return 待做事项
      */
-    TodoItem selectById(@Param("id") Long id);
+    TodoItem selectById(@Param("openId") String openId, @Param("id") Long id);
     
     /**
      * 根据用户OpenID查询待做事项列表
@@ -87,14 +93,14 @@ public interface TodoItemMapper {
      * @param status 新状态
      * @return 影响行数
      */
-    int updateStatus(@Param("id") Long id, @Param("status") TodoItem.Status status);
+    int updateStatus(@Param("openId") String openId, @Param("id") Long id, @Param("status") TodoItem.Status status);
     
     /**
      * 逻辑删除待做事项
      * @param id 主键ID
      * @return 影响行数
      */
-    int deleteById(@Param("id") Long id);
+    int deleteById(@Param("openId") String openId, @Param("id") Long id);
     
     /**
      * 根据用户OpenID逻辑删除所有待做事项

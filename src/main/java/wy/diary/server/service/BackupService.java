@@ -11,6 +11,7 @@ import wy.diary.server.dao.DiaryDao;
 import wy.diary.server.entity.Diary;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.json.JSONObject;
+import wy.diary.server.restore.BackupZip;
 
 import java.io.*;
 import java.text.SimpleDateFormat;
@@ -30,6 +31,9 @@ public class BackupService implements InitializingBean {
 
     @Value("${backup.store.path}")
     private String backupStorePath;
+
+    @Value("${backup.temp.directory}")
+    private String personalTemp;
 
     @Value("${backup.max-history:7}")
     private int maxBackupHistory;
@@ -79,7 +83,7 @@ public class BackupService implements InitializingBean {
         logger.info("正在创建全量备份文件: {}", backupFilePath);
 
         // 创建ZIP文件
-        try (ZipOutputStream zipOut = new ZipOutputStream(new FileOutputStream(backupFilePath))) {
+        try (BackupZip zipOut = new BackupZip(new FileOutputStream(backupFilePath),"full")) {
             // 从数据库获取所有用户数据并按用户分组备份
             List<String> allOpenIds = diaryDao.getAllDistinctOpenIds();
             logger.info("共发现 {} 个用户需要备份", allOpenIds.size());
@@ -93,6 +97,7 @@ public class BackupService implements InitializingBean {
             if (imageDir.exists()) {
                 addFolderToZip(imageDir, "images/", zipOut);
             }
+            zipOut.manifest();
         }
 
         logger.info("全量备份文件创建成功: {}", backupFilePath);
@@ -101,7 +106,7 @@ public class BackupService implements InitializingBean {
     /**
      * 将用户数据备份到ZIP文件中（按用户和年份分文件）
      */
-    private void backupUserDataToZip(ZipOutputStream zipOut, String openId) throws IOException {
+    private void backupUserDataToZip(BackupZip zipOut, String openId) throws IOException {
         try {
             // 获取用户所有日记数据，按年份分组
             Map<String, List<Diary>> diariesByYear = getDiariesGroupedByYear(openId);
@@ -121,6 +126,7 @@ public class BackupService implements InitializingBean {
                 
                 // 将日记转换为原有JSON格式
                 JSONObject yearData = convertDiariesToJsonFormat(diaries);
+                zipOut.count(yearData.length());
                 
                 // 添加JSON文件到ZIP
                 ZipEntry entry1 = new ZipEntry("diary/" + fileName);
@@ -131,7 +137,7 @@ public class BackupService implements InitializingBean {
                 logger.debug("已备份用户 {} 的 {} 年数据，共 {} 条日记", openId, year, diaries.size());
             }
         } catch (Exception e) {
-            logger.error("备份用户 {} 数据失败", openId, e);
+            throw new IOException("生成年度备份失败", e);
         }
     }
 
@@ -154,7 +160,7 @@ public class BackupService implements InitializingBean {
                 }
             }
         } catch (Exception e) {
-            logger.error("获取用户 {} 的日记数据失败", openId, e);
+            throw new IllegalStateException("读取日记失败",e);
         }
         
         return groupedDiaries;
@@ -196,7 +202,7 @@ public class BackupService implements InitializingBean {
                 
                 jsonData.put(key, diaryJson);
             } catch (Exception e) {
-                logger.error("转换日记数据失败，diaryId: {}", diary.getDiaryId(), e);
+                throw new IllegalStateException("日记序列化失败", e);
             }
         }
         
@@ -226,6 +232,7 @@ public class BackupService implements InitializingBean {
         if (files == null) return;
         
         for (File file : files) {
+            if (java.nio.file.Files.isSymbolicLink(file.toPath()) || file.isHidden()) continue;
             if (file.isDirectory()) {
                 addFolderToZip(file, parentPath + file.getName() + "/", zipOut);
                 continue;
@@ -287,9 +294,11 @@ public class BackupService implements InitializingBean {
         logger.info("开始为用户 {} 创建数据备份", userId);
         
         // 创建临时ZIP文件
-        File tempFile = File.createTempFile("user-backup-"+userId, ".zip");
+        File directory = new File(personalTemp);
+        java.nio.file.Files.createDirectories(directory.toPath());
+        File tempFile = File.createTempFile("user-backup-", ".zip", directory);
         
-        try (ZipOutputStream zipOut = new ZipOutputStream(new FileOutputStream(tempFile))) {
+        try (BackupZip zipOut = new BackupZip(new FileOutputStream(tempFile),"personal")) {
             // 备份用户日记数据
             backupUserDataToZip(zipOut, userId);
             
@@ -303,6 +312,7 @@ public class BackupService implements InitializingBean {
             } else {
                 logger.warn("用户图片目录不存在: {}", userImagesDir.getAbsolutePath());
             }
+            zipOut.manifest();
         }
         
         logger.info("用户 {} 的备份创建完成，文件大小: {} 字节", userId, tempFile.length());
@@ -326,6 +336,7 @@ public class BackupService implements InitializingBean {
         byte[] buffer = new byte[8192]; // 8KB buffer
         
         for (File file : files) {
+            if (java.nio.file.Files.isSymbolicLink(file.toPath()) || file.isHidden()) continue;
             if (file.isDirectory()) {
                 // 递归处理子目录
                 addDirectoryToZip(zipOut, file, basePath + file.getName() + "/");

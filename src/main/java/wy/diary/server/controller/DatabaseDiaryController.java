@@ -22,10 +22,19 @@ public class DatabaseDiaryController {
     @Autowired
     private DiaryDatabaseService diaryDatabaseService;
 
+    @Autowired
+    private wy.diary.server.mapper.DiaryMapper diaries;
+
+    @GetMapping("/detail")
+    public Map<String, Object> detail(@RequestParam String diaryId, @RequestAttribute("openid") String owner) {
+        var diary = diaries.ownedDiary(owner, diaryId);
+        return diary == null ? ApiResponse.error("来源日记已删除或不可用")
+                : ApiResponse.success(diaryDatabaseService.convertDiaryToMap(diary));
+    }
+
     @PostMapping("/save")
-    public Map<String, Object> saveDiary(@RequestBody DiarySaveDTO diaryDto) {
-        //增加日志
-        logger.info("DatabaseDiaryController.saveDiary() called with: diaryDto = [{}]", diaryDto);
+    public Map<String, Object> saveDiary(@RequestBody DiarySaveDTO diaryDto, @RequestAttribute("openid") String owner) {
+        diaryDto.setOpenId(owner);
 
         try {
             String diaryId = diaryDatabaseService.saveDiary(diaryDto);
@@ -92,7 +101,7 @@ public class DatabaseDiaryController {
                 return ApiResponse.error("日记ID不能为空");
             }
             
-            boolean success = diaryDatabaseService.deleteDiary(diaryId);
+            boolean success = diaryDatabaseService.deleteDiary(openid, diaryId);
             
             if (success) {
                 return ApiResponse.success("日记删除成功", true);

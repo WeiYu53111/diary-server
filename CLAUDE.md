@@ -114,13 +114,12 @@ diary-server:0.1
 - **数据存储**: 支持双存储模式 - JSON文件存储（原有）和MySQL数据库存储（新增）
 - **定时任务**: 
   - 每日7点自动备份数据库
-  - 每日凌晨1点AI分析用户日记生成待做事项
   - 每日3点清理临时备份文件
 
 ### AI分析功能架构
 - **外部API集成**: 支持通过HTTP调用外部AI服务（如Dify、n8n等工作流平台）
-- **降级策略**: 当外部AI服务不可用时，自动使用模拟数据
-- **数据流向**: 日记内容 → AI分析 → 待做事项生成 → 数据库存储
+- **降级策略**: 外部 AI 服务不可用时提示手动添加
+- **数据流向**: 用户选中单篇日记 → AI 建议 → 用户确认 → 创建待办
 
 ## 环境配置
 
@@ -145,8 +144,6 @@ ANDROID_APPID=your-android-appid
 AI_API_URL=http://your-ai-service-url
 AI_API_KEY=your-ai-api-key
 AI_MODEL=gpt-3.5-turbo
-TODO_ANALYSIS_ENABLED=true
-TODO_ANALYSIS_CRON=0 0 1 * * ?
 ```
 
 ### 数据库初始化

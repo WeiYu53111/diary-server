@@ -25,6 +25,8 @@ https://github.com/WeiYu53111/diary-android.git
 
 # 使用方法
 
+Android 本地联调请参阅 [Android 连接本地 Docker 服务](docs/android-local-docker.md)，包含模拟器、Wi-Fi 真机、登录验证和故障排查。
+
 ## 前置要求
 - Java 17+
 - MySQL 8.0+
@@ -68,9 +70,8 @@ WX_SECRET=your_wechat_miniprogram_secret
 ANDROID_APPID=your_android_app_id
 
 # AI分析配置（可选）
-AI_API_URL=                       # AI API URL（留空使用模拟数据）
+AI_API_URL=                       # AI API URL（留空跳过分析）
 AI_API_KEY=                       # AI API Key
-TODO_ANALYSIS_ENABLED=true       # 是否启用AI分析功能
 ```
 
 ### 常用操作
@@ -180,6 +181,9 @@ diary-server:0.1
 每篇日记都会有一个唯一的id, 这个id是uuid生成的, 例如：4118b233-560e-4c16-8f21-0f96cfb75e99
 
 ## 备份数据
+
+恢复旧版 ZIP、年度 JSON 或新版个人备份，请参阅[历史日记恢复指南](docs/diary-restore.md)。旧库需要执行[恢复日志迁移](migrations/diary-restore.sql)。
+
 系统支持定时备份和手动备份：
 - 定时备份：每天早上7点自动备份数据库数据到 `/data/diary-server/backups/` 目录
 - 手动备份：用户可以通过接口触发个人数据备份，生成包含个人所有日记和图片的压缩文件
@@ -187,53 +191,42 @@ diary-server:0.1
 
 ---
 
-# AI智能待做事项分析功能 ⭐ 新增
+# 日记与待办
 
-基于用户日记内容，智能分析并生成个性化的待做事项列表，帮助用户将想法转化为行动。
+可以从日记详情手动添加待办，也可以确认发送当前日记后查看 AI 建议，修改并勾选想保存的项。待办可回看本人尚未删除的原日记。删除待办不会删除日记。
 
-## 功能特性
+### Android 待办升级
 
-- **智能分析**：基于用户日记内容，通过AI分析提取潜在的待做事项
-- **事项分类**：自动将事项分为项目（PROJECT）和习惯养成（HABIT）两大类
-- **优先级管理**：智能设置事项优先级（LOW/MEDIUM/HIGH/URGENT）
-- **定时分析**：每日凌晨1点自动分析活跃用户的日记，生成待做事项
-- **手动触发**：支持手动触发分析功能
+1. 备份旧库。用 `SHOW COLUMNS FROM todo_item;` 确认版本。缺少 `category_label` 和 `tags_json` 时，先执行一次 [基础升级](migrations/todo-android.sql)。
+2. 尚未添加 `planned_date` 等字段的旧库再执行一次 [待办升级](migrations/todo-agenda.sql)。迁移会复制已有截止日期作为计划日期，历史完成时间未知的记录只在已完成中显示。新建库直接使用 [初始化脚本](src/main/resources/sql/diary_schema.sql)，无需再执行这两个升级脚本。
+3. 运行 `docker compose up -d --build` 更新服务端，再安装新版 Android 应用。已有数据卷不会自动执行初始化 SQL。旧服务端无法提供分页和单篇建议。
 
-## API接口
+待办接口通过 `Authorization: Bearer <token>` 识别用户，固定 Android 令牌仍对应单一账号。移动端只缓存未搜索的列表页，根据服务地址和令牌隔离，网络连接失败时最多回看 24 小时。更改直接提交服务端，离线时不会排队写入。
+
+### 列表和日期
+
+- `GET /api/todo/page?view=TODAY&pageIndex=0&pageSize=30` 返回 `records`、`totalCount`、`hasNext`、服务端日期 `today` 和今日进度 `progress`。页码从 0 开始，每页最多 100 条。可选 `query`、`important`、`start`、`end`、`status`。
+- 今天（TODAY）含计划或截止日期已到的未完成项和当天完成项。未来（FUTURE）按两个日期中较早的日期分组。全部（ALL）含所有未完成项，包括无日期项。已完成（DONE）按实际完成时间倒序。
+- `PUT /api/todo/schedule?id=42&plannedDate=2027-01-02` 只调整计划日期，不影响截止日期。已逾期的事项仍会出现在今天。
+- 创建和更新返回字符串 ID，状态切换和删除返回布尔值。完整编辑时传 `tagsJson`（例如字符串 `[]`）并传 `updatePlan=true`，省略的描述、截止日期、分类和计划日期会被清空。旧客户端可继续调用列表接口。
 
 ### 待做事项管理
 
-- `GET /api/todo/list?openId={openId}` - 查询用户待做事项列表
-- `GET /api/todo/list/category?openId={openId}&category={category}` - 根据类别查询
-- `GET /api/todo/list/status?openId={openId}&status={status}` - 根据状态查询
-- `GET /api/todo/list/dateRange?openId={openId}&startDate={date}&endDate={date}` - 根据日期范围查询
+- `GET /api/todo/list` - 查询用户待做事项列表
+- `GET /api/todo/list/category?category={category}` - 根据类别查询
+- `GET /api/todo/list/status?status={status}` - 根据状态查询
+- `GET /api/todo/list/dateRange?startDate={date}&endDate={date}` - 根据日期范围查询
 - `GET /api/todo/{id}` - 查询待做事项详情
 - `POST /api/todo/create` - 创建待做事项
 - `PUT /api/todo/update` - 更新待做事项
 - `PUT /api/todo/updateStatus?id={id}&status={status}` - 更新状态
 - `DELETE /api/todo/{id}` - 删除待做事项
 
-### AI分析功能
+### 从日记提取待办
 
-- `POST /api/todo/analyze?openId={openId}` - 手动触发AI分析
-- `POST /api/todo/analyze/all` - 触发全局分析任务
-
-## 定时任务
-
-系统会在每日凌晨1点自动执行分析任务：
-- 获取最近30天内有日记的活跃用户
-- 分析每个用户最近7天的日记内容
-- 生成相应的待做事项并保存到数据库
-
-## AI分析实现说明
-
-系统支持通过HTTP请求调用外部AI服务（如Dify、n8n等工作流平台）进行日记内容分析。当外部AI服务不可用时，会自动降级使用模拟数据。
-
-### 外部AI服务集成
-- **HTTP调用**：支持POST请求调用外部AI分析服务
-- **数据格式**：发送JSON格式的日记内容给外部服务
-- **错误处理**：网络异常或服务不可用时自动使用模拟数据
-- **超时控制**：设置合理的请求超时时间
+- `POST /api/todo/suggestions?diaryId=...` 仅向配置的 AI 服务发送本人所选一篇日记的日期和正文，返回候选数组，不创建待办。旧路径 `/api/todo/analyze` 同样要求单篇 ID。已移除定时扫描，`/analyze/all` 返回停用提示。
+- 确认时调用 `POST /api/todo/create`，传入 `sourceDiaryId` 和 `sourceType`（手动关联为 DIARY，AI 建议为 AI）。同一账号、同一来源的同名 AI 建议只保存一次。通过 `GET /api/db/diary/detail?diaryId=...` 查看原文。
+- 未配置 AI 服务或服务不可用时仍可手动创建。外部服务需接受以下 JSON 请求并返回含 `todos` 数组的 JSON。
 
 ### 请求格式
 发送给外部AI服务的数据格式：
@@ -258,11 +251,8 @@ diary-server:0.1
     {
       "title": "待做事项标题",
       "description": "详细描述",
-      "category": "PROJECT或HABIT",
-      "priority": "优先级",
-      "estimatedDuration": 120,
-      "dueDate": "2025-01-20",
-      "confidence": 0.85
+      "priority": "HIGH",
+      "dueDate": "2025-01-20"
     }
   ]
 }
@@ -274,37 +264,27 @@ diary-server:0.1
 
 ```properties
 # AI分析配置
-ai.api.url=                    # AI API URL（留空使用模拟数据）
+ai.api.url=                    # AI API URL（留空跳过分析）
 ai.api.key=                    # AI API Key
 ai.model=gpt-3.5-turbo        # AI模型
-
-# 待做事项分析配置
-todo.analysis.enabled=true                 # 是否启用分析功能
-todo.analysis.cron=0 0 1 * * ?             # 定时任务执行时间
 ```
 
 ## 使用示例
 
 ```bash
 # 查询用户待做事项
-curl "http://localhost:7080/api/todo/list?openId=user123"
+curl -H "Authorization: Bearer $TOKEN" "http://localhost:7080/api/todo/list"
 
 # 手动触发AI分析
-curl -X POST "http://localhost:7080/api/todo/analyze?openId=user123"
+curl -X POST -H "Authorization: Bearer $TOKEN" "http://localhost:7080/api/todo/suggestions?diaryId=$DIARY_ID"
 
 # 创建待做事项
-curl -X POST "http://localhost:7080/api/todo/create" \
+curl -X POST -H "Authorization: Bearer $TOKEN" "http://localhost:7080/api/todo/create" \
   -H "Content-Type: application/json" \
   -d '{
-    "openId": "user123",
     "title": "完成项目报告",
     "description": "整理本周工作内容并提交报告",
     "category": "PROJECT",
     "priority": "HIGH"
   }'
 ```
-
-
-
-
-

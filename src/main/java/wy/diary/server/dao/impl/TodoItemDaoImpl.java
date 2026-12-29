@@ -29,8 +29,8 @@ public class TodoItemDaoImpl implements TodoItemDao {
     }
     
     @Override
-    public TodoItem selectById(Long id) {
-        return todoItemMapper.selectById(id);
+    public TodoItem selectById(String openId, Long id) {
+        return todoItemMapper.selectById(openId, id);
     }
     
     @Override
@@ -64,13 +64,13 @@ public class TodoItemDaoImpl implements TodoItemDao {
     }
     
     @Override
-    public int updateStatus(Long id, TodoItem.Status status) {
-        return todoItemMapper.updateStatus(id, status);
+    public int updateStatus(String openId, Long id, TodoItem.Status status) {
+        return todoItemMapper.updateStatus(openId, id, status);
     }
     
     @Override
-    public int deleteById(Long id) {
-        return todoItemMapper.deleteById(id);
+    public int deleteById(String openId, Long id) {
+        return todoItemMapper.deleteById(openId, id);
     }
     
     @Override

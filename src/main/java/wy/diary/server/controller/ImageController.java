@@ -31,6 +31,9 @@ public class ImageController {
                                           @RequestAttribute("openid") String openid) throws IOException {
         Map<String, Object> response = new HashMap<>();
         
+        if (file.getSize() > 50L * 1024 * 1024) {
+            return Map.of("status","error","message","图片不能超过 50 MB");
+        }
         if (file.isEmpty()) {
             response.put("status", "error");
             response.put("message", "上传的文件为空");
@@ -154,6 +157,8 @@ public class ImageController {
     public ResponseEntity<byte[]> getImage(@RequestParam("file") String fileName,
                                           @RequestParam("id") String openid) {
         try {
+            if (!openid.matches("[a-zA-Z0-9_-]{1,64}") || fileName.contains("/") ||
+                    fileName.contains("\\") || fileName.contains("..")) return ResponseEntity.badRequest().build();
             // 从文件名中提取年份（假设文件名格式为：yyyyMMdd_HHmmss_diaryId.ext）
             String year = ""; 
             if (fileName.length() >= 8) {

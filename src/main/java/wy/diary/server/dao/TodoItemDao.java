@@ -28,7 +28,7 @@ public interface TodoItemDao {
      * @param id 主键ID
      * @return 待做事项
      */
-    TodoItem selectById(Long id);
+    TodoItem selectById(String openId, Long id);
     
     /**
      * 根据用户OpenID查询待做事项列表
@@ -83,14 +83,14 @@ public interface TodoItemDao {
      * @param status 新状态
      * @return 影响行数
      */
-    int updateStatus(Long id, TodoItem.Status status);
+    int updateStatus(String openId, Long id, TodoItem.Status status);
     
     /**
      * 逻辑删除待做事项
      * @param id 主键ID
      * @return 影响行数
      */
-    int deleteById(Long id);
+    int deleteById(String openId, Long id);
     
     /**
      * 根据用户OpenID逻辑删除所有待做事项

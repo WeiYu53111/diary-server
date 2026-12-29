@@ -18,6 +18,7 @@ public class TodoItem {
     /**
      * 用户OpenID
      */
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String openId;
     
     /**
@@ -34,6 +35,10 @@ public class TodoItem {
      * 事项类别：PROJECT-项目，HABIT-习惯养成
      */
     private Category category;
+
+    // Android 自定义分类独立于 AI 使用的 PROJECT/HABIT。
+    private String categoryLabel;
+    private String tagsJson;
     
     /**
      * 优先级
@@ -49,6 +54,17 @@ public class TodoItem {
      * 截止日期
      */
     private LocalDate dueDate;
+
+    private LocalDate plannedDate;
+    private LocalDateTime completedAt;
+    private SourceType sourceType;
+    private String sourceDiaryId;
+    // 旧客户端没有计划日期字段，不能把已有计划覆盖成空值。
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    private boolean updatePlan;
+
+    public enum SourceType { MANUAL, DIARY, AI }
+
     
     /**
      * 预计完成时长（分钟）
