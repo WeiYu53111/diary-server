@@ -84,7 +84,9 @@ docker compose logs --tail=100 -f diary-server
 
 仅验证网络连接无需修改数据库。若已有旧版 `todo_item` 表，先备份并检查目标库。缺少 `category_label` 和 `tags_json` 两列时，在该库执行一次 [待办升级脚本](../migrations/todo-android.sql)。再检查 `planned_date`、`completed_at` 和 `source_type`，三列均不存在时执行一次 [计划与完成时间升级脚本](../migrations/todo-agenda.sql)。新库使用最新初始化脚本时跳过这两步。
 
-在服务端仓库根目录重新构建并启动应用，再用新版 Android 验证待办创建、延期、撤销完成和回看原日记。新版列表使用 `GET /api/todo/page`，若返回 404，请检查应用容器是否已重新构建。
+按[同步指南](diary-sync.md#部署)检查日记和待办的增量同步字段和触发器。已有日记同步、尚无 `todo_item.client_id` 的库需要执行一次 [unified-storage.sql](../migrations/unified-storage.sql)。新库无需重复迁移。
+
+重新构建服务端，登录 Android 并等待首次同步。断网后验证待办创建、搜索、延期、撤销完成和回看已同步的原日记。联网后确认待同步数量归零。列表直接读取本机数据。后台通过 `GET /api/todo/changes` 和 `PUT /api/todo/sync/{clientId}` 同步，若返回 404，请检查应用容器是否已重新构建。
 
 ```bash
 docker compose up -d --build diary-server

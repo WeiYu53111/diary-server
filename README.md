@@ -201,9 +201,9 @@ Android 离线写作、历史日记本地读取、增量同步和旧库升级步
 
 1. 备份旧库。用 `SHOW COLUMNS FROM todo_item;` 确认版本。缺少 `category_label` 和 `tags_json` 时，先执行一次 [基础升级](migrations/todo-android.sql)。
 2. 尚未添加 `planned_date` 等字段的旧库再执行一次 [待办升级](migrations/todo-agenda.sql)。迁移会复制已有截止日期作为计划日期，历史完成时间未知的记录只在已完成中显示。新建库直接使用 [初始化脚本](src/main/resources/sql/diary_schema.sql)，无需再执行这两个升级脚本。
-3. 运行 `docker compose up -d --build` 更新服务端，再安装新版 Android 应用。已有数据卷不会自动执行初始化 SQL。旧服务端无法提供分页和单篇建议。
+3. 已有数据卷不会自动执行初始化 SQL。按[本地存储与同步指南](docs/diary-sync.md#部署)检查日记同步版本，并执行尚未应用的[待办同步升级](migrations/unified-storage.sql)。先重新构建并启动服务端，再安装新版 Android。
 
-待办接口通过 `Authorization: Bearer <token>` 识别用户，固定 Android 令牌仍对应单一账号。移动端只缓存未搜索的列表页，根据服务地址和令牌隔离，网络连接失败时最多回看 24 小时。更改直接提交服务端，离线时不会排队写入。
+待办接口通过 `Authorization: Bearer <token>` 识别用户，固定 Android 令牌仍对应单一账号。Android 按服务地址和令牌隔离数据。日记和待办保存在同一个 Room 数据库中，列表和搜索直接读取本机数据。离线修改会排队，联网后由后台任务通过 `GET /api/todo/changes` 和 `PUT /api/todo/sync/{clientId}` 同步。
 
 ### 列表和日期
 

@@ -7,13 +7,13 @@ from urllib.error import HTTPError
 opener = http.build_opener(http.ProxyHandler({}))
 
 
-def request(path, body=None, method='GET', status=200, mime='application/json', auth=True):
+def request(path, body=None, method='GET', status=200, mime='application/json', auth=True, resource='db/diary'):
     headers = {'Content-Type': mime}
     if auth:
         headers['Authorization'] = 'Bearer offline_test'
     if isinstance(body, dict):
         body = json.dumps(body).encode()
-    req = http.Request('http://127.0.0.1:17881/api/db/diary/'+path, body, headers, method=method)
+    req = http.Request('http://127.0.0.1:17881/api/'+resource+'/'+path, body, headers, method=method)
     try:
         with opener.open(req, timeout=10) as res:
             assert res.status == status
@@ -41,7 +41,9 @@ def check():
     for content, status in [(b'photo',200), (b'photo',200), (b'other',409)]:
         request(upload,part+content+b'\r\n--test-boundary--\r\n','POST',status,mime)
     assert request('photo?name='+name) == b'photo'
+    request(endpoint, status=404)
     seq = request(endpoint, data, 'PUT')
+    assert request(endpoint) == dict(seq=seq, deleted=False, body=body)
     assert request(endpoint, data, 'PUT') == seq
     body['editorContent'] = '修改'
     request(endpoint,data,'PUT',409)
@@ -53,12 +55,46 @@ def check():
     epoch = request('changes')['epoch']
     page = request(f'changes?after={seq}&epoch={epoch}')
     assert page['changes'] == [dict(seq=seq2,deleted=False,body=body)]
-    request('delete',dict(diaryId=key,createTime=body['createTime']),'POST')
+    request(f'{endpoint}?base={seq}', method='DELETE',status=409)
+    for _ in range(2):
+        assert request(f'{endpoint}?base={seq2}', method='DELETE')
     request(endpoint,data,'PUT',409)
     deleted = request(f'changes?after={seq2}&epoch={epoch}')['changes'][0]
+    assert request(endpoint) == deleted
     assert deleted['deleted'] and deleted['body']['editorContent'] == ''
     print('PASS: photo retry, missing photo, version checks, incremental read, tombstone, auth')
 
 
+def check_todo():
+    def todo(*args, **kwargs):
+        return request(*args, resource='todo', **kwargs)
+
+    endpoint = 'sync/' + str(uuid.uuid4())
+    body = dict(title='offline', priority='HIGH', status='PENDING', tagsJson='["tag"]')
+    data = dict(operation=str(uuid.uuid4()), base=0, body=body)
+    todo('changes', status=401, auth=False)
+    todo(endpoint, dict(data, body=dict(body, tagsJson='invalid')), 'PUT', 400)
+    todo(endpoint, dict(data, body=dict(body, sourceDiaryId=str(uuid.uuid4()))), 'PUT', 422)
+    todo(endpoint, status=404)
+    first = todo(endpoint, data, 'PUT')
+    assert todo(endpoint) == first
+    assert todo(endpoint, data, 'PUT') == first
+    assert first['body']['title'] == body['title']
+    epoch = todo('changes')['epoch']
+    data['operation'] = str(uuid.uuid4())
+    todo(endpoint, data, 'PUT', 409)
+    data['base'] = first['seq']
+    body['status'] = 'COMPLETED'
+    done = todo(endpoint, data, 'PUT')
+    assert done['body']['completedAt']
+    assert todo(f"changes?epoch={epoch}&after={first['seq']}")['changes'] == [done]
+    delete = dict(base=done['seq'], operation=str(uuid.uuid4()), deleted=True)
+    removed = todo(endpoint, delete, 'PUT')
+    assert todo(endpoint) == removed
+    assert removed['deleted'] and todo(endpoint, delete, 'PUT') == removed
+    print('PASS: todo create, replay, conflict, complete, delta, delete')
+
+
 if __name__ == '__main__':
     check()
+    check_todo()

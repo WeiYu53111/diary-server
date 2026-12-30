@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import wy.diary.server.model.ApiResponse;
+import wy.diary.server.service.DiaryDatabaseService;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -22,9 +23,11 @@ public class DiarySyncController {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final Path root;
+    private final DiaryDatabaseService diaries;
 
-    public DiarySyncController(JdbcTemplate db, ObjectMapper json, @Value("${image.storage.path}") String root) {
+    public DiarySyncController(JdbcTemplate db, ObjectMapper json, DiaryDatabaseService diaries, @Value("${image.storage.path}") String root) {
         this.db = db;
+        this.diaries = diaries;
         this.json = json;
         this.root = Path.of(root).toAbsolutePath().normalize();
     }
@@ -42,10 +45,22 @@ public class DiarySyncController {
                                       @RequestParam(defaultValue="") String epoch) {
         String current = db.queryForObject("SELECT epoch FROM diary_sync_clock WHERE singleton=1", String.class);
         long cursor = epoch.equals(current) ? Math.max(after,0) : 0;
-        var rows = db.query("""
+        var rows = rows(owner, "sync_seq>? ORDER BY sync_seq LIMIT 51", cursor);
+        return ApiResponse.success(new Page(current,rows.subList(0,Math.min(50,rows.size())),rows.size()>50));
+    }
+
+    @GetMapping("/sync/{id}")
+    public Map<String,Object> current(@RequestAttribute("openid") String owner, @PathVariable String id) {
+        var matches = rows(owner, "diary_id=?", id);
+        check(!matches.isEmpty(), HttpStatus.NOT_FOUND);
+        return ApiResponse.success(matches.get(0));
+    }
+
+    private List<Change> rows(String owner, String condition, Object value) {
+        return db.query("""
             SELECT sync_seq,deleted,diary_id,editor_content,create_time,log_time,log_week,log_lunar,address,image_urls
-            FROM diary WHERE open_id=? AND sync_seq>? ORDER BY sync_seq LIMIT 51
-            """,(rs,i) -> {
+            FROM diary WHERE open_id=? AND
+            """ + condition,(rs,i) -> {
             boolean deleted = rs.getBoolean("deleted");
             List<String> names = new ArrayList<>();
             if (!deleted) {
@@ -59,8 +74,7 @@ public class DiarySyncController {
                     new Body(id,rs.getString("editor_content"),rs.getString("create_time"),rs.getString("log_time"),
                             rs.getString("log_week"),rs.getString("log_lunar"),rs.getString("address"),names);
             return new Change(rs.getLong("sync_seq"),deleted,body);
-        },owner,cursor);
-        return ApiResponse.success(new Page(current,rows.subList(0,Math.min(50,rows.size())),rows.size()>50));
+        },owner,value);
     }
 
     private static void check(boolean ok, HttpStatus status) {
@@ -101,6 +115,19 @@ public class DiarySyncController {
             }
             return ApiResponse.success(name);
         } finally { Files.deleteIfExists(temp); }
+    }
+
+    @DeleteMapping("/sync/{id}")
+    @Transactional
+    public Map<String,Object> delete(@RequestAttribute("openid") String owner,@PathVariable String id,
+                                     @RequestParam long base) {
+        var versions=db.queryForList(
+                "SELECT sync_seq FROM diary WHERE open_id=? AND diary_id=? AND deleted=0 FOR UPDATE",
+                Long.class,owner,id);
+        if (versions.isEmpty()) return ApiResponse.success(true);
+        check(versions.get(0)==base,HttpStatus.CONFLICT);
+        check(diaries.deleteDiary(owner,id),HttpStatus.CONFLICT);
+        return ApiResponse.success(true);
     }
 
     @PutMapping("/sync/{id}")
