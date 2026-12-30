@@ -1,209 +1,91 @@
-# diary-server
-个人日记服务端，功能非常简单，只实现了token认证、写日记和查看历史日记的功能，使用Spring Boot。日记数据
-存储在MySQL数据库中，图片存储在本地，纯个人使用已经够了。
+# Diary Server · 个人日记服务端
 
-本来是想安卓集成微信登录的，结果要求app审核，太麻烦了，所以就直接写死了token，安卓app走绿色通道。
+为 [Android 客户端](https://github.com/WeiYu53111/diary-android) 和 [微信小程序](https://github.com/WeiYu53111/diary-wxapp) 提供日记、照片、待办和备份服务。服务端使用 Java 17、Spring Boot 3.1 和 MySQL 8.4（Compose），照片原件保存在文件系统中。
 
+[稳定版 v0.3](https://github.com/WeiYu53111/diary-server/tree/v0.3) · [Android 本地联调](docs/android-local-docker.md) · [同步协议与冲突处理](docs/diary-sync.md) · [历史备份恢复](docs/diary-restore.md)
 
-前端地址如下：
+Android 先将日记和待办写入本机，再向服务端提交变更。服务端按账号记录版本和变更序号，支持增量拉取、重复提交和删除同步。设备上的草稿、尚未上传的记录和照片不会出现在服务器备份中。
 
-小程序  
-https://github.com/WeiYu53111/diary-wxapp  
-安卓app  
-https://github.com/WeiYu53111/diary-android.git  
+## 首次部署
 
+在仓库根目录使用 Docker Compose 启动 MySQL 和应用。已有数据库请先阅读 [旧库升级](#android-待办升级)，不要用示例配置覆盖原账号和密码。
 
-## 功能
-- [x] token认证,使用jwt(微信小程序登录)
-- [x] 写日记
-- [x] 历史日记
-- [x] 定时备份
-- [x] 个人备份、备份文件下载
-- [x] MySQL数据库存储
-- [x] **AI智能待做事项分析** ⭐ 新增功能
-
-
-# 使用方法
-
-Android 本地联调请参阅 [Android 连接本地 Docker 服务](docs/android-local-docker.md)，包含模拟器、Wi-Fi 真机、登录验证和故障排查。
-
-## 前置要求
-- Java 17+
-- MySQL 8.0+
-- Docker (可选)
-
-## Docker Compose部署
-
-### 快速开始
 ```bash
-# 1. 复制环境变量配置文件
-cp .env.example .env
-
-# 2. 编辑.env文件，配置你的实际参数
-vim .env
-
-# 3. 一键启动所有服务（MySQL + 应用服务）
-docker-compose up -d
-
-# 4. 查看服务状态
-docker-compose ps
-
-# 5. 查看应用日志
-docker-compose logs -f diary-server
+test -f .env || cp .env.example .env
 ```
 
-### 环境变量配置
-编辑`.env`文件，重要配置项如下：
+编辑 [配置模板](.env.example) 的本地副本 `.env`。不要提交真实配置。
+
+| 配置项 | 设置方法 |
+| --- | --- |
+| `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD` | 分别设置数据库管理员和应用用户的密码。已有库沿用原值。 |
+| `MYSQL_DATABASE`、`MYSQL_USER` | 保留 `diary_db` 和 `diary`，初始化和授权脚本引用了这些名称。 |
+| `JWT_SECRET` | 设置独立密钥，可用 `openssl rand -base64 64` 生成。 |
+| `ANDROID_APPID` | Android 固定令牌，同时标识账号。与客户端 `dev.open.id` 一致，已有账号不要随意换值。 |
+| `SERVER_PORT`、`MYSQL_PORT` | 宿主机默认端口为 7080、3306。客户端只连接应用端口。 |
+| `WX_APPID`、`WX_SECRET` | 使用微信小程序登录时填写。 |
+| `AI_API_URL`、`AI_API_KEY` | 可选。留空 URL 仍可手动管理待办。 |
+
+当前配置适合个人自用和可信网络联调。Android 固定令牌随客户端打包，持有同一令牌的设备访问同一账号。Compose 默认发布数据库端口，[Dockerfile](Dockerfile) 也会把部分构建参数写入镜像环境。请限制端口访问，不要公开含真实凭据的镜像或 APK。
+
 ```bash
-# 数据库配置
-MYSQL_ROOT_PASSWORD=your_strong_root_password
-MYSQL_PASSWORD=your_strong_db_password
-
-# JWT密钥配置（必填，建议64位以上随机字符串）
-JWT_SECRET=your_very_long_and_secure_jwt_secret_key_here
-
-# 微信小程序配置（如果使用）
-WX_APPID=your_wechat_miniprogram_appid
-WX_SECRET=your_wechat_miniprogram_secret
-
-# 安卓app配置（如果使用）
-ANDROID_APPID=your_android_app_id
-
-# AI分析配置（可选）
-AI_API_URL=                       # AI API URL（留空跳过分析）
-AI_API_KEY=                       # AI API Key
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail=100 diary-server
 ```
 
-### 常用操作
+等待数据库和应用就绪。若修改了 `SERVER_PORT`，相应替换下列端口。
+
 ```bash
-# 停止所有服务
-docker-compose down
-
-# 重启服务
-docker-compose restart
-
-# 查看日志
-docker-compose logs diary-server
-docker-compose logs mysql
-
-# 更新应用（重新构建）
-docker-compose down
-docker-compose build --no-cache
-docker-compose up -d
+curl --noproxy '*' -i http://127.0.0.1:7080/actuator/health
+curl --noproxy '*' -i http://127.0.0.1:7080/api/db/diary/list
 ```
 
-### 数据持久化
-所有重要数据都通过Docker卷进行持久化：
-- MySQL数据库文件
-- 用户上传的图片
-- 数据备份文件
-- 日记数据文件
+健康检查应返回 HTTP 200。第二条请求没有携带令牌，预期返回 HTTP 401。最后用 Android 登录并刷新历史页，验证账号和数据库读取。模拟器使用 `http://10.0.2.2:7080`，真机使用电脑局域网地址，详见[联调与排错](docs/android-local-docker.md)。
 
-## 传统Docker部署
+## 数据目录与恢复
 
-### 1. 启动MySQL数据库
-```bash
-docker run -d --name diary-mysql \
--e MYSQL_ROOT_PASSWORD=123456 \
--e MYSQL_DATABASE=diary_db \
--e MYSQL_USER=diary \
--e MYSQL_PASSWORD=diary123 \
--p 3306:3306 \
--v $(pwd)/src/main/resources/sql:/docker-entrypoint-initdb.d \
--v $(pwd)/mysql:/var/lib/mysql \
-mysql:8.0 \
---character-set-server=utf8mb4 \
---collation-server=utf8mb4_unicode_ci
-```
+[Compose 配置](docker-compose.yml) 将数据挂载到仓库下的 `data/`。重建应用前保留这些目录及 `.env`。
 
-### 2. 构建并运行应用
-```bash
-# 构建镜像
-docker build -t diary-server:0.1 .
+| 宿主机目录 | 内容 |
+| --- | --- |
+| `data/mysql/` | MySQL 数据文件，包括日记、待办、同步版本和恢复日志 |
+| `data/images/` | 照片原件 |
+| `data/diary/` | 日记文件存储目录，历史 JSON 与数据库记录分开管理 |
+| `data/backups/`、`data/temp/` | 服务端备份和临时文件 |
 
-# 创建数据目录
-mkdir -p /data/diary-server/{images,backups}
+- **整站灾备**需同时保留可恢复的数据库备份和同一时点的照片原件。升级前暂停写入并验证备份。
+- **服务器个人 ZIP 或年度 JSON** 可在 Android「历史 → 备份 → 恢复历史日记」联网预览。管理员可用 `sh scripts/restore-diary.sh /absolute/path/to/input` 先预览，确认步骤见[历史恢复指南](docs/diary-restore.md)。
+- **Android 本机 ZIP** 在 App 内离线导入，包含本机草稿和未上传内容。归档未加密，请妥善保管。详见[换机流程](docs/diary-sync.md#换机与离线导入-zip)。
 
-# 运行应用
-docker run -d --name diary-server \
---env-file .env \
---link diary-mysql:mysql \
--p 7080:7080 \
--v /data/diary-server/images:/data/images \
--v /data/diary-server/backups:/data/backups \
-diary-server:0.1
-```
-
-# 数据存储说明
-
-## 日记数据
-日记数据存储在MySQL数据库中的`diary`表中，包含以下字段：
-
-- `id`: 主键ID（自增）
-- `diary_id`: 日记唯一标识（UUID）
-- `open_id`: 用户OpenID
-- `editor_content`: 日记内容（富文本）
-- `create_time`: 创建时间
-- `log_time`: 记录时间（日期格式：YYYY-MM-DD）
-- `log_week`: 记录星期
-- `log_lunar`: 农历日期
-- `address`: 地址位置
-- `image_urls`: 图片URL列表（JSON格式）
-- `db_create_time`: 数据库创建时间
-- `db_update_time`: 数据库更新时间
-- `deleted`: 逻辑删除标识（0-未删除，1-已删除）
-
-数据库表结构定义在 `src/main/resources/sql/diary_schema.sql` 中，容器启动时会自动执行初始化脚本。
-
-## 待做事项数据 ⭐ 新增
-待做事项数据存储在MySQL数据库中的`todo_item`表中，包含以下字段：
-
-- `id`: 主键ID（自增）
-- `open_id`: 用户OpenID
-- `title`: 事项标题
-- `description`: 事项描述
-- `category`: 事项类别（PROJECT-项目，HABIT-习惯养成）
-- `priority`: 优先级（LOW/MEDIUM/HIGH/URGENT）
-- `status`: 状态（PENDING/IN_PROGRESS/COMPLETED/CANCELLED）
-- `due_date`: 截止日期
-- `estimated_duration`: 预计完成时长（分钟）
-- `source_diary_ids`: 来源日记ID列表（JSON格式）
-- `ai_confidence`: AI分析置信度(0.00-1.00)
-- `ai_analysis_result`: AI分析详细结果（JSON格式）
-- `created_date`: 创建日期
-- `db_create_time`: 数据库创建时间
-- `db_update_time`: 数据库更新时间
-- `deleted`: 逻辑删除标识（0-未删除，1-已删除）
-
-## 图片数据
-图片存储在/data/diary-server/images目录下
-以openid/年份/日期+日记id 的形式存储, 例如：diary-server/images/{openid}/2025/20250513_140340_4118b233-560e-4c16-8f21-0f96cfb75e99.jpg
-每篇日记都会有一个唯一的id, 这个id是uuid生成的, 例如：4118b233-560e-4c16-8f21-0f96cfb75e99
-
-## 备份数据
-
-Android 离线写作、历史日记本地读取、增量同步和旧库升级步骤见[日记同步指南](docs/diary-sync.md)。
-
-恢复旧版 ZIP、年度 JSON 或新版个人备份，请参阅[历史日记恢复指南](docs/diary-restore.md)。旧库需要执行[恢复日志迁移](migrations/diary-restore.sql)。
-
-系统支持定时备份和手动备份：
-- 定时备份：每天早上7点自动备份数据库数据到 `/data/diary-server/backups/` 目录
-- 手动备份：用户可以通过接口触发个人数据备份，生成包含个人所有日记和图片的压缩文件
-- 备份文件保留最近3个版本，超过数量会自动删除最早的备份
-
----
-
-# 日记与待办
-
-可以从日记详情手动添加待办，也可以确认发送当前日记后查看 AI 建议，修改并勾选想保存的项。待办可回看本人尚未删除的原日记。删除待办不会删除日记。
-
-### Android 待办升级
+## Android 待办升级
 
 1. 备份旧库。用 `SHOW COLUMNS FROM todo_item;` 确认版本。缺少 `category_label` 和 `tags_json` 时，先执行一次 [基础升级](migrations/todo-android.sql)。
 2. 尚未添加 `planned_date` 等字段的旧库再执行一次 [待办升级](migrations/todo-agenda.sql)。迁移会复制已有截止日期作为计划日期，历史完成时间未知的记录只在已完成中显示。新建库直接使用 [初始化脚本](src/main/resources/sql/diary_schema.sql)，无需再执行这两个升级脚本。
-3. 已有数据卷不会自动执行初始化 SQL。按[本地存储与同步指南](docs/diary-sync.md#部署)检查日记同步版本，并执行尚未应用的[待办同步升级](migrations/unified-storage.sql)。先重新构建并启动服务端，再安装新版 Android。
+3. 按[同步部署指南](docs/diary-sync.md#部署)检查重复 ID、字段和触发器，依次补齐尚未应用的[日记同步迁移](migrations/diary-sync.sql)和[待办同步迁移](migrations/unified-storage.sql)。
 
-待办接口通过 `Authorization: Bearer <token>` 识别用户，固定 Android 令牌仍对应单一账号。Android 按服务地址和令牌隔离数据。日记和待办保存在同一个 Room 数据库中，列表和搜索直接读取本机数据。离线修改会排队，联网后由后台任务通过 `GET /api/todo/changes` 和 `PUT /api/todo/sync/{clientId}` 同步。
+4. 需要历史恢复时检查 `diary_restore_log`，缺失时应用[恢复日志迁移](migrations/diary-restore.sql)。
+
+MySQL 仅在数据目录为空时自动执行[初始化 SQL](src/main/resources/sql)。旧库请勿重复执行迁移。完成迁移后运行 `docker compose up -d --build diary-server`，确认服务健康后再安装新版 Android。
+
+## 开发与验证
+
+- 本机使用 JDK 17 和 Maven Wrapper。运行 `./mvnw -DskipTests package` 构建，运行 `./mvnw test` 测试。加载应用上下文的测试请使用独立测试库，配置见 [application.properties](src/main/resources/application.properties)。
+- `python3 scripts/test-storage-recovery.py` 使用合成数据验证 SQLite 故障恢复。
+- `python3 scripts/test-diary-sync.py` 会写入和删除测试记录。仅用于本机 17881 端口、账号为 `offline_test` 的隔离空库，详见[回归测试](docs/diary-sync.md#回归测试)。
+
+## 接口速查
+
+业务请求使用 `Authorization: Bearer <token>`。微信小程序使用登录获得的 JWT，Android 使用固定令牌。
+
+| 功能 | 路径 |
+| --- | --- |
+| 日记增量与单条读写 | `GET /api/db/diary/changes`、`GET/PUT/DELETE /api/db/diary/sync/{id}` |
+| 照片下载与上传 | `GET/POST /api/db/diary/photo` |
+| 待办增量与单条读写 | `GET /api/todo/changes`、`GET/PUT /api/todo/sync/{clientId}` |
+
+版本冲突返回 409，应先读取服务器版本再处理。请求字段、照片命名、游标和重试规则见[同步指南](docs/diary-sync.md)。
 
 ### 列表和日期
 
@@ -212,17 +94,17 @@ Android 离线写作、历史日记本地读取、增量同步和旧库升级步
 - `PUT /api/todo/schedule?id=42&plannedDate=2027-01-02` 只调整计划日期，不影响截止日期。已逾期的事项仍会出现在今天。
 - 创建和更新返回字符串 ID，状态切换和删除返回布尔值。完整编辑时传 `tagsJson`（例如字符串 `[]`）并传 `updatePlan=true`，省略的描述、截止日期、分类和计划日期会被清空。旧客户端可继续调用列表接口。
 
-### 待做事项管理
+### 待办管理
 
-- `GET /api/todo/list` - 查询用户待做事项列表
+- `GET /api/todo/list` - 查询用户待办列表
 - `GET /api/todo/list/category?category={category}` - 根据类别查询
 - `GET /api/todo/list/status?status={status}` - 根据状态查询
 - `GET /api/todo/list/dateRange?startDate={date}&endDate={date}` - 根据日期范围查询
-- `GET /api/todo/{id}` - 查询待做事项详情
-- `POST /api/todo/create` - 创建待做事项
-- `PUT /api/todo/update` - 更新待做事项
+- `GET /api/todo/{id}` - 查询待办详情
+- `POST /api/todo/create` - 创建待办
+- `PUT /api/todo/update` - 更新待办
 - `PUT /api/todo/updateStatus?id={id}&status={status}` - 更新状态
-- `DELETE /api/todo/{id}` - 删除待做事项
+- `DELETE /api/todo/{id}` - 删除待办
 
 ### 从日记提取待办
 
@@ -251,42 +133,11 @@ Android 离线写作、历史日记本地读取、增量同步和旧库升级步
 {
   "todos": [
     {
-      "title": "待做事项标题",
+      "title": "待办标题",
       "description": "详细描述",
       "priority": "HIGH",
       "dueDate": "2025-01-20"
     }
   ]
 }
-```
-
-## 配置选项
-
-在`application.properties`中可配置以下参数：
-
-```properties
-# AI分析配置
-ai.api.url=                    # AI API URL（留空跳过分析）
-ai.api.key=                    # AI API Key
-ai.model=gpt-3.5-turbo        # AI模型
-```
-
-## 使用示例
-
-```bash
-# 查询用户待做事项
-curl -H "Authorization: Bearer $TOKEN" "http://localhost:7080/api/todo/list"
-
-# 手动触发AI分析
-curl -X POST -H "Authorization: Bearer $TOKEN" "http://localhost:7080/api/todo/suggestions?diaryId=$DIARY_ID"
-
-# 创建待做事项
-curl -X POST -H "Authorization: Bearer $TOKEN" "http://localhost:7080/api/todo/create" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "title": "完成项目报告",
-    "description": "整理本周工作内容并提交报告",
-    "category": "PROJECT",
-    "priority": "HIGH"
-  }'
 ```
