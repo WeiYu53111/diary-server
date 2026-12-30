@@ -182,6 +182,8 @@ diary-server:0.1
 
 ## 备份数据
 
+Android 离线写作、历史日记本地读取、增量同步和旧库升级步骤见[日记同步指南](docs/diary-sync.md)。
+
 恢复旧版 ZIP、年度 JSON 或新版个人备份，请参阅[历史日记恢复指南](docs/diary-restore.md)。旧库需要执行[恢复日志迁移](migrations/diary-restore.sql)。
 
 系统支持定时备份和手动备份：

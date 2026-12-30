@@ -1,0 +1,64 @@
+"""Run only against the isolated local test service on 17881 (writes synthetic rows)."""
+import json
+import uuid
+import urllib.request as http
+from urllib.error import HTTPError
+
+opener = http.build_opener(http.ProxyHandler({}))
+
+
+def request(path, body=None, method='GET', status=200, mime='application/json', auth=True):
+    headers = {'Content-Type': mime}
+    if auth:
+        headers['Authorization'] = 'Bearer offline_test'
+    if isinstance(body, dict):
+        body = json.dumps(body).encode()
+    req = http.Request('http://127.0.0.1:17881/api/db/diary/'+path, body, headers, method=method)
+    try:
+        with opener.open(req, timeout=10) as res:
+            assert res.status == status
+            if res.headers.get_content_type() == 'application/octet-stream':
+                return res.read()
+            payload = json.load(res)
+            assert payload['status'] == 'success'
+            return payload['data']
+    except HTTPError as e:
+        assert e.code == status, (path, e.code, status)
+
+
+def check():
+    key = str(uuid.uuid4())
+    name = '2026_' + key + '_' + str(uuid.uuid4()) + '.jpg'
+    endpoint = 'sync/' + key
+    body = dict(diaryId=key, logTime='2026-01-02', createTime='2026-01-02 01:02:03',
+                logWeek='星期五', logLunar='冬月', address='', imageUrls=[name], editorContent='本机测试')
+    data = dict(body=body, base=0, operation=str(uuid.uuid4()))
+    request('changes', status=401, auth=False)
+    request(endpoint, data, 'PUT', 422)
+    mime = 'multipart/form-data; boundary=test-boundary'
+    part = b'--test-boundary\r\nContent-Disposition: form-data; name="file"; filename="test.jpg"\r\n\r\n'
+    upload = 'photo?diaryId='+key+'&name='+name
+    for content, status in [(b'photo',200), (b'photo',200), (b'other',409)]:
+        request(upload,part+content+b'\r\n--test-boundary--\r\n','POST',status,mime)
+    assert request('photo?name='+name) == b'photo'
+    seq = request(endpoint, data, 'PUT')
+    assert request(endpoint, data, 'PUT') == seq
+    body['editorContent'] = '修改'
+    request(endpoint,data,'PUT',409)
+    data['operation'] = str(uuid.uuid4())
+    request(endpoint,data,'PUT',409)
+    data['base'] = seq
+    seq2 = request(endpoint,data,'PUT')
+    assert seq2 > seq
+    epoch = request('changes')['epoch']
+    page = request(f'changes?after={seq}&epoch={epoch}')
+    assert page['changes'] == [dict(seq=seq2,deleted=False,body=body)]
+    request('delete',dict(diaryId=key,createTime=body['createTime']),'POST')
+    request(endpoint,data,'PUT',409)
+    deleted = request(f'changes?after={seq2}&epoch={epoch}')['changes'][0]
+    assert deleted['deleted'] and deleted['body']['editorContent'] == ''
+    print('PASS: photo retry, missing photo, version checks, incremental read, tombstone, auth')
+
+
+if __name__ == '__main__':
+    check()
