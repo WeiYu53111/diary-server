@@ -56,7 +56,7 @@ curl --noproxy '*' -i http://127.0.0.1:7080/api/db/diary/list
 | `data/backups/`、`data/temp/` | 服务端备份和临时文件 |
 
 - **整站灾备**需同时保留可恢复的数据库备份和同一时点的照片原件。升级前暂停写入并验证备份。
-- **服务器个人 ZIP 或年度 JSON** 可在 Android「历史 → 备份 → 恢复历史日记」联网预览。管理员可用 `sh scripts/restore-diary.sh /absolute/path/to/input` 先预览，确认步骤见[历史恢复指南](docs/diary-restore.md)。
+- **服务器个人 ZIP 或年度 JSON** 可在 Android「设置 → 服务器备份与恢复 → 恢复历史日记」联网预览。管理员可用 `sh scripts/restore-diary.sh /absolute/path/to/input` 先预览，确认步骤见[历史恢复指南](docs/diary-restore.md)。
 - **Android 本机 ZIP** 在 App 内离线导入，包含本机草稿和未上传内容。归档未加密，请妥善保管。详见[换机流程](docs/diary-sync.md#换机与离线导入-zip)。
 
 ## Android 待办升级
