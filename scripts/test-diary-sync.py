@@ -1,6 +1,7 @@
 """Run only against the isolated local test service on 17881 (writes synthetic rows)."""
 import json
 import uuid
+import os
 import urllib.request as http
 from urllib.error import HTTPError
 
@@ -10,7 +11,7 @@ opener = http.build_opener(http.ProxyHandler({}))
 def request(path, body=None, method='GET', status=200, mime='application/json', auth=True, resource='db/diary'):
     headers = {'Content-Type': mime}
     if auth:
-        headers['Authorization'] = 'Bearer offline_test'
+        headers['Authorization'] = 'Bearer ' + token
     if isinstance(body, dict):
         body = json.dumps(body).encode()
     req = http.Request('http://127.0.0.1:17881/api/'+resource+'/'+path, body, headers, method=method)
@@ -95,6 +96,26 @@ def check_todo():
     print('PASS: todo create, replay, conflict, complete, delta, delete')
 
 
+def pair(code, status):
+    req = http.Request('http://127.0.0.1:17881/auth/android/pair',
+                       json.dumps(dict(code=code)).encode(), {'Content-Type': 'application/json'})
+    try:
+        with opener.open(req, timeout=10) as res:
+            assert res.status == status and 'no-store' in res.headers['Cache-Control']
+            grant = json.load(res)['data']
+            if grant['owner'] != 'offline_test':
+                raise RuntimeError('Only offline_test may run this test')
+            return grant['token']
+    except HTTPError as error:
+        assert error.code == status
+
+
 if __name__ == '__main__':
+    code = os.environ['TEST_PAIR_CODE']
+    token = 'offline_test'
+    request('changes', status=401)
+    token = pair(code, 200)
+    pair(code, 401)
+    print('PASS: fixed token rejected, one-time pairing, replay rejected')
     check()
     check_todo()

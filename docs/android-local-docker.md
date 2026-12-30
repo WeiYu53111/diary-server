@@ -28,7 +28,7 @@ curl --noproxy '*' -i http://127.0.0.1:7080/api/db/diary/list
 
 ## 2. 按设备配置 Android
 
-以下文件路径都相对于 Android 仓库根目录。只修改根目录 `local.properties` 中对应的属性，保留 `sdk.dir` 等已有配置。地址只写协议、主机和端口，接口路径由 App 添加。
+以下文件路径都相对于 Android 仓库根目录。可在 App 内直接填写服务器地址。仅需更改构建默认值时，修改根目录 `local.properties` 中对应的属性，保留 `sdk.dir` 等已有配置。地址只写协议、主机和端口，接口路径由 App 添加。
 
 ### Android Studio 模拟器
 
@@ -44,7 +44,7 @@ api.debug.url=http://10.0.2.2:7080
 
 1. 让手机和 Mac 连接同一个可信 Wi-Fi。在 Mac 的「系统设置 → Wi-Fi → 详细信息 → TCP/IP」查看 IPv4 地址。如果 Wi-Fi 接口为 `en0`，也可执行 `ipconfig getifaddr en0`。
 2. 用手机浏览器打开 `http://192.168.0.180:7080/api/db/diary/list`。将示例 IP 换为上一步查到的地址，确认能收到认证提示。
-3. 将 Android 的 `local.properties` 改为对应的地址。
+3. 在 App 内填写服务器地址。也可将 Android 的 `local.properties` 改为对应的地址。
 
 ```properties
 api.debug.url=http://192.168.0.180:7080
@@ -56,13 +56,13 @@ api.debug.url=http://192.168.0.180:7080
 <domain>192.168.0.180</domain>
 ```
 
-5. Mac 的 IP 变化后，同步更新请求地址和 Debug 网络配置。切回模拟器时，把 `api.debug.url` 恢复为模拟器地址。
+5. Mac 的 IP 变化后，同步更新请求地址和 Debug 网络配置。更改网络安全配置后需要重新构建。已绑定的设备换地址前请先查看[换服说明](android-auth.md#连接预览和换服)。
 
 ## 3. 登录并验证
 
-1. 确认 Android 的 `local.properties` 中 `dev.open.id` 与服务端 `.env` 中 `ANDROID_APPID` 的值一致。当前 Android 登录流程会保存这个值，后续请求由拦截器添加 `Authorization` 请求头。不要把真实值提交到仓库或贴到日志里。
-2. 如果修改了服务端 `.env`，在服务端目录执行 `docker compose up -d diary-server` 使配置生效。已有数据的环境请勿随意更换固定令牌，它也用于识别原有账号。
-3. 在 Android Studio 中同步 Gradle，选择 `debug` 构建变体，重新运行 App。修改过令牌时，退出账号后重新登录，让 App 更新本地保存的值。
+1. 按[设备授权指南](android-auth.md)升级旧库并启动服务端。保持原有 `ANDROID_APPID`。
+2. 在服务端仓库执行 `python3 scripts/device.py pair`，每台手机单独生成配对码。
+3. 在 Debug 版首页或「历史 → 同步管理」选择「连接我的服务器」，填写地址并点「测试连接」。核对地址后配对，再点「预览并启用同步 → 确认合并」。
 4. 打开历史日记并刷新。确认请求成功，且显示预期账号的数据。需要排查时，在服务端目录运行以下命令查看应用日志。
 
 ```bash
@@ -76,7 +76,7 @@ docker compose logs --tail=100 -f diary-server
 | Mac 上连接被拒绝 | 查看 `docker compose ps` 和应用日志，确认应用启动成功、宿主机端口正确。 |
 | Mac 能访问，手机浏览器超时 | 检查 Mac 当前 IP、Wi-Fi 设备隔离、Mac 防火墙和端口绑定。仅绑定到 `127.0.0.1` 的端口无法直接供局域网真机访问。 |
 | 手机浏览器能访问，App 提示 `CLEARTEXT communication ... not permitted` | 核对 Debug 网络配置中的 IP，重新构建并安装。 |
-| App 登录后仍返回 401 | 核对两端令牌，确认运行的是 Debug 版本，退出后重新登录。 |
+| App 登录后仍返回 401 | 检查授权是否到期或被撤销，在同步管理中重新配对。 |
 | App 仍访问旧地址 | 检查 Android 根目录的 `local.properties`，同步 Gradle 并重新运行。Release 使用独立的 `api.release.url`。 |
 | 日记正常，待办接口报错 | 检查容器是否使用最新服务端代码，并确认待办表已升级。 |
 

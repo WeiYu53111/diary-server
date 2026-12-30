@@ -22,6 +22,9 @@ import java.util.Map;
 @RequestMapping("/api/images")
 public class ImageController {
 
+    @Value("${android.appid}")
+    private String androidOwner;
+
     @Value("${image.storage.path}")
     private String storagePath;
 
@@ -157,6 +160,8 @@ public class ImageController {
     public ResponseEntity<byte[]> getImage(@RequestParam("file") String fileName,
                                           @RequestParam("id") String openid) {
         try {
+            // Android images are served by the authenticated diary photo API.
+            if (openid.equalsIgnoreCase(androidOwner)) return ResponseEntity.status(401).build();
             if (!openid.matches("[a-zA-Z0-9_-]{1,64}") || fileName.contains("/") ||
                     fileName.contains("\\") || fileName.contains("..")) return ResponseEntity.badRequest().build();
             // 从文件名中提取年份（假设文件名格式为：yyyyMMdd_HHmmss_diaryId.ext）

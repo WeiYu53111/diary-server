@@ -29,8 +29,9 @@ class TodoContractTest {
         var controller = new TodoController();
         ReflectionTestUtils.setField(controller, "todoItemDao", dao);
         ReflectionTestUtils.setField(controller, "diaries", diaries);
-        var auth = new TokenInterceptor();
-        ReflectionTestUtils.setField(auth, "androidToken", "mobile");
+        var jwt = mock(wy.diary.server.util.JwtUtil.class);
+        when(jwt.getOpenidFromToken("fixture")).thenReturn("mobile");
+        var auth = new TokenInterceptor(jwt, null, "android-owner");
         mvc = MockMvcBuilders.standaloneSetup(controller).addInterceptors(auth).build();
     }
 
@@ -45,7 +46,7 @@ class TodoContractTest {
             item.setId(42L);
             return 1;
         });
-        mvc.perform(post("/api/todo/create").header("Authorization", "Bearer mobile")
+        mvc.perform(post("/api/todo/create").header("Authorization", "Bearer fixture")
                 .contentType("application/json").content("""
                 {"openId":"other","id":5,"title":"test","categoryLabel":"工作","tagsJson":"[]","priority":"HIGH"}
                 """)).andExpect(jsonPath("$.data").value("42"));
@@ -58,16 +59,16 @@ class TodoContractTest {
         item.setOpenId("mobile");
         when(dao.selectByOpenId("mobile")).thenReturn(List.of(item));
         mvc.perform(get("/api/todo/list")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/todo/list?openId=other").header("Authorization", "Bearer mobile"))
+        mvc.perform(get("/api/todo/list?openId=other").header("Authorization", "Bearer fixture"))
                 .andExpect(jsonPath("$.data[0].id").value(42))
                 .andExpect(jsonPath("$.data[0].openId").doesNotExist());
         when(dao.updateStatus("mobile", 42L, TodoItem.Status.COMPLETED)).thenReturn(1);
-        mvc.perform(put("/api/todo/updateStatus?id=42&status=COMPLETED").header("Authorization","Bearer mobile"))
+        mvc.perform(put("/api/todo/updateStatus?id=42&status=COMPLETED").header("Authorization","Bearer fixture"))
                 .andExpect(jsonPath("$.data").value(true));
-        mvc.perform(delete("/api/todo/43").header("Authorization","Bearer mobile"))
+        mvc.perform(delete("/api/todo/43").header("Authorization","Bearer fixture"))
                 .andExpect(jsonPath("$.status").value("error"));
         verify(dao).deleteById("mobile", 43L);
-        mvc.perform(post("/api/todo/analyze/all").header("Authorization","Bearer mobile"))
+        mvc.perform(post("/api/todo/analyze/all").header("Authorization","Bearer fixture"))
                 .andExpect(jsonPath("$.message").value("已停用批量分析，请选择单篇日记"));
     }
 
@@ -76,7 +77,7 @@ class TodoContractTest {
         String body = """
             {"title":"test","sourceDiaryId":"selected","sourceType":"AI","sourceDiaryIds":"forged"}
             """;
-        mvc.perform(post("/api/todo/create").header("Authorization","Bearer mobile")
+        mvc.perform(post("/api/todo/create").header("Authorization","Bearer fixture")
                 .contentType("application/json").content(body)).andExpect(jsonPath("$.status").value("error"));
         verifyNoInteractions(dao);
         when(diaries.ownedDiary("mobile", "selected")).thenReturn(new wy.diary.server.entity.Diary());
@@ -87,7 +88,7 @@ class TodoContractTest {
             item.setId(7L);
             return 1;
         });
-        mvc.perform(post("/api/todo/create").header("Authorization","Bearer mobile")
+        mvc.perform(post("/api/todo/create").header("Authorization","Bearer fixture")
                 .contentType("application/json").content(body)).andExpect(jsonPath("$.data").value("7"));
     }
 

@@ -4,7 +4,7 @@
 
 [稳定版 v0.3](https://github.com/WeiYu53111/diary-server/tree/v0.3) · [Android 本地联调](docs/android-local-docker.md) · [同步协议与冲突处理](docs/diary-sync.md) · [历史备份恢复](docs/diary-restore.md)
 
-Android 先将日记和待办写入本机，再向服务端提交变更。服务端按账号记录版本和变更序号，支持增量拉取、重复提交和删除同步。设备上的草稿、尚未上传的记录和照片不会出现在服务器备份中。
+Android 可在没有服务器时选择「直接开始记录」。启用同步后，客户端先将日记和待办写入本机，再向服务端提交变更。服务端按账号记录版本和变更序号，支持增量拉取、重复提交和删除同步。设备上的草稿、尚未上传的记录和照片不会出现在服务器备份中。
 
 ## 首次部署
 
@@ -21,12 +21,12 @@ test -f .env || cp .env.example .env
 | `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD` | 分别设置数据库管理员和应用用户的密码。已有库沿用原值。 |
 | `MYSQL_DATABASE`、`MYSQL_USER` | 保留 `diary_db` 和 `diary`，初始化和授权脚本引用了这些名称。 |
 | `JWT_SECRET` | 设置独立密钥，可用 `openssl rand -base64 64` 生成。 |
-| `ANDROID_APPID` | Android 固定令牌，同时标识账号。与客户端 `dev.open.id` 一致，已有账号不要随意换值。 |
+| `ANDROID_APPID` | Android 数据归属标识。旧库保留原值，新库自行设置，见[设备授权](docs/android-auth.md)。 |
 | `SERVER_PORT`、`MYSQL_PORT` | 宿主机默认端口为 7080、3306。客户端只连接应用端口。 |
 | `WX_APPID`、`WX_SECRET` | 使用微信小程序登录时填写。 |
 | `AI_API_URL`、`AI_API_KEY` | 可选。留空 URL 仍可手动管理待办。 |
 
-当前配置适合个人自用和可信网络联调。Android 固定令牌随客户端打包，持有同一令牌的设备访问同一账号。Compose 默认发布数据库端口，[Dockerfile](Dockerfile) 也会把部分构建参数写入镜像环境。请限制端口访问，不要公开含真实凭据的镜像或 APK。
+当前配置适合个人自用和可信网络联调。每台 Android 设备单独授权。Compose 默认发布数据库端口，[Dockerfile](Dockerfile) 也会把部分构建参数写入镜像环境。请限制端口访问，不要公开含真实凭据的镜像或 APK。
 
 ```bash
 docker compose config --quiet
@@ -42,7 +42,7 @@ curl --noproxy '*' -i http://127.0.0.1:7080/actuator/health
 curl --noproxy '*' -i http://127.0.0.1:7080/api/db/diary/list
 ```
 
-健康检查应返回 HTTP 200。第二条请求没有携带令牌，预期返回 HTTP 401。最后用 Android 登录并刷新历史页，验证账号和数据库读取。模拟器使用 `http://10.0.2.2:7080`，真机使用电脑局域网地址，详见[联调与排错](docs/android-local-docker.md)。
+健康检查应返回 HTTP 200。第二条请求没有携带令牌，预期返回 HTTP 401。执行 `python3 scripts/device.py pair`，按[设备授权说明](docs/android-auth.md)在 Android 内测试连接、配对，选择「预览并启用同步 → 确认合并」后刷新历史页，验证账号和数据库读取。模拟器使用 `http://10.0.2.2:7080`，真机使用电脑局域网地址，详见[联调与排错](docs/android-local-docker.md)。
 
 ## 数据目录与恢复
 
@@ -61,6 +61,8 @@ curl --noproxy '*' -i http://127.0.0.1:7080/api/db/diary/list
 
 ## Android 待办升级
 
+**从 v0.3 升级还需执行[设备授权迁移](docs/android-auth.md)，旧固定令牌已停用。**
+
 1. 备份旧库。用 `SHOW COLUMNS FROM todo_item;` 确认版本。缺少 `category_label` 和 `tags_json` 时，先执行一次 [基础升级](migrations/todo-android.sql)。
 2. 尚未添加 `planned_date` 等字段的旧库再执行一次 [待办升级](migrations/todo-agenda.sql)。迁移会复制已有截止日期作为计划日期，历史完成时间未知的记录只在已完成中显示。新建库直接使用 [初始化脚本](src/main/resources/sql/diary_schema.sql)，无需再执行这两个升级脚本。
 3. 按[同步部署指南](docs/diary-sync.md#部署)检查重复 ID、字段和触发器，依次补齐尚未应用的[日记同步迁移](migrations/diary-sync.sql)和[待办同步迁移](migrations/unified-storage.sql)。
@@ -77,7 +79,7 @@ MySQL 仅在数据目录为空时自动执行[初始化 SQL](src/main/resources/
 
 ## 接口速查
 
-业务请求使用 `Authorization: Bearer <token>`。微信小程序使用登录获得的 JWT，Android 使用固定令牌。
+业务请求使用 `Authorization: Bearer <token>`。微信小程序使用登录获得的 JWT，Android 使用配对后获得的设备凭据。
 
 | 功能 | 路径 |
 | --- | --- |
